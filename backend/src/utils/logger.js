@@ -4,6 +4,7 @@ const isDevelopment = process.env.NODE_ENV !== "production";
 
 const logger = pino({
   level: process.env.LOG_LEVEL || "info",
+  redact: ["req.headers.authorization", "req.headers.cookie"],
   ...(isDevelopment && {
     transport: {
       target: "pino-pretty",
