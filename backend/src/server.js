@@ -1,14 +1,24 @@
 import "dotenv/config";
 import app from "./app.js";
 import logger from "./utils/logger.js";
+import { connectDB } from "./config/db.js";
 
 const PORT = process.env.PORT || 5000;
 
-const server = app.listen(PORT, () => {
-  logger.info(`Server running on port ${PORT}`);
-});
+/**
+ * @returns {Promise<void>}
+ */
+const startServer = async () => {
+  await connectDB();
 
-server.on("error", (error) => {
-  logger.error({ err: error }, "Failed to start server");
-  process.exit(1);
-});
+  const server = app.listen(PORT, () => {
+    logger.info(`Server running on port ${PORT}`);
+  });
+
+  server.on("error", (error) => {
+    logger.error({ err: error }, "Failed to start server");
+    process.exit(1);
+  });
+};
+
+startServer();
