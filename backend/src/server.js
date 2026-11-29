@@ -9,16 +9,31 @@ const PORT = process.env.PORT || 5000;
  * @returns {Promise<void>}
  */
 const startServer = async () => {
-  await connectDB();
+  try {
+    await connectDB();
 
-  const server = app.listen(PORT, () => {
-    logger.info(`Server running on port ${PORT}`);
-  });
+    const server = app.listen(PORT, () => {
+      logger.info(`Server running on port ${PORT}`);
+    });
 
-  server.on("error", (error) => {
-    logger.error({ err: error }, "Failed to start server");
+    server.on(
+      "error",
+      /**
+       * @param {Error} error
+       * @returns {void}
+       */
+      (error) => {
+        logger.error({ err: error }, "Server error");
+        process.exit(1);
+      },
+    );
+  } catch (error) {
+    logger.error({ err: error }, "Failed to start application");
     process.exit(1);
-  });
+  }
 };
 
-startServer();
+startServer().catch((error) => {
+  logger.error({ err: error }, "Unhandled startup failure");
+  process.exit(1);
+});
