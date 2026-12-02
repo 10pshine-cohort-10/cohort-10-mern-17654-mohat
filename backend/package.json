@@ -6,7 +6,17 @@
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js"
+    "dev": "nodemon src/server.js",
+    "test": "mocha",
+    "test:coverage": "c8 --reporter=text --reporter=lcov mocha"
+  },
+  "mocha": {
+    "file": [
+      "test/setup.js"
+    ],
+    "spec": "test/**/*.test.js",
+    "timeout": 10000,
+    "exit": true
   },
   "keywords": [],
   "author": "",
@@ -27,7 +37,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "c8": "^12.0.0",
+    "chai": "^6.3.0",
+    "mocha": "^12.0.3",
     "nodemon": "^3.1.14",
-    "pino-pretty": "^13.2.0"
+    "pino-pretty": "^13.2.0",
+    "sinon": "^22.1.0"
   }
 }
