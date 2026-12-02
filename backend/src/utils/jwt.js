@@ -18,6 +18,7 @@ const getSecret = () => {
 };
 
 /**
+ * Signs a JWT for the given user id.
  * @param {number} userId
  * @returns {string}
  */
@@ -28,6 +29,7 @@ export const signToken = (userId) =>
   });
 
 /**
+
  * @param {string} token
  * @returns {{ id: number }}
  */
@@ -43,4 +45,12 @@ export const verifyToken = (token) => {
   } catch {
     throw new AppError("Invalid or expired token", 401);
   }
+};
+
+/**
+
+ * @returns {void}
+ */
+export const assertJwtConfig = () => {
+  getSecret();
 };

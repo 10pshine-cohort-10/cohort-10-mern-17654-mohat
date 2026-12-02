@@ -2,7 +2,7 @@ import { expect } from "chai";
 import sinon from "sinon";
 import jwt from "jsonwebtoken";
 import AppError from "../src/utils/AppError.js";
-import { signToken, verifyToken } from "../src/utils/jwt.js";
+import { signToken, verifyToken, assertJwtConfig } from "../src/utils/jwt.js";
 import { protect } from "../src/middleware/authMiddleware.js";
 
 const getThrown = (fn) => {
@@ -114,3 +114,17 @@ describe("protect middleware", () => {
     expect(next.calledOnceWithExactly()).to.equal(true);
   });
 });
+
+  it("assertJwtConfig passes with a valid secret", () => {
+    expect(() => assertJwtConfig()).to.not.throw();
+  });
+
+  it("assertJwtConfig throws when JWT_SECRET is missing", () => {
+    const original = process.env.JWT_SECRET;
+    delete process.env.JWT_SECRET;
+    try {
+      expect(() => assertJwtConfig()).to.throw("JWT_SECRET");
+    } finally {
+      process.env.JWT_SECRET = original;
+    }
+  });

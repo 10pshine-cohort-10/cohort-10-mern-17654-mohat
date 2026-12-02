@@ -14,9 +14,8 @@ const DUMMY_HASH = bcrypt.hashSync("dummy-password-for-timing", SALT_ROUNDS);
  * @returns {Promise<{ id: number, name: string, email: string }>}
  */
 export const signupUser = async ({ name, email, password }) => {
-  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
-
   try {
+    const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
     const user = await User.create({ name, email, password: hashedPassword });
     return { id: user.id, name: user.name, email: user.email };
   } catch (error) {
