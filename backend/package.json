@@ -33,6 +33,7 @@
     "pg-hstore": "^2.3.4",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "sanitize-html": "^2.18.2",
     "sequelize": "^6.37.8",
     "zod": "^4.6.7"
   },
