@@ -4,6 +4,7 @@ import logger from "./utils/logger.js";
 import sequelize, { connectDB } from "./config/db.js";
 import { assertJwtConfig } from "./utils/jwt.js";
 import "./models/User.js";
+import "./models/Note.js";
 
 const PORT = process.env.PORT || 5000;
 
