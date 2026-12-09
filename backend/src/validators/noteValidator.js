@@ -12,6 +12,16 @@ export const createNoteSchema = z
   })
   .strict();
 
+export const updateNoteSchema = z
+  .object({
+    title: z.string().trim().min(1).max(NOTE_TITLE_MAX).optional(),
+    content: z.string().max(NOTE_CONTENT_MAX).optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "At least one field (title or content) must be provided",
+  });
+
 export const listNotesQuerySchema = z
   .object({
     page: z.coerce.number().int().min(1).max(MAX_PAGE).default(1),

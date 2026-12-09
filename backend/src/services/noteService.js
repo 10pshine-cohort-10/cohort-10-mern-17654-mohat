@@ -41,7 +41,7 @@ export const listNotes = async (userId, { page, limit }) => {
   const { rows, count } = await Note.findAndCountAll({
     where: { userId },
     attributes: ["id", "title", "createdAt", "updatedAt"],
-    
+    // "id" is a tie-breaker so pages stay stable when timestamps are equal
     order: [
       ["updatedAt", "DESC"],
       ["id", "ASC"],
@@ -77,4 +77,42 @@ export const getNoteById = async (userId, id) => {
     throw new AppError("Note not found", 404);
   }
   return toNoteDto(note);
+};
+
+/**
+ * @param {number} userId
+ * @param {string} id
+ * @param {{ title?: string, content?: string }} changes
+ * @returns {Promise<NoteDto>}
+ */
+export const updateNote = async (userId, id, { title, content }) => {
+  const values = {};
+  if (title !== undefined) {
+    values.title = title;
+  }
+  if (content !== undefined) {
+    values.content = sanitizeRichText(content);
+  }
+
+  const [count, rows] = await Note.update(values, {
+    where: { id, userId },
+    returning: true,
+  });
+  if (count === 0) {
+    throw new AppError("Note not found", 404);
+  }
+  return toNoteDto(rows[0]);
+};
+
+/**
+
+ * @param {number} userId
+ * @param {string} id
+ * @returns {Promise<void>}
+ */
+export const deleteNote = async (userId, id) => {
+  const deleted = await Note.destroy({ where: { id, userId } });
+  if (deleted === 0) {
+    throw new AppError("Note not found", 404);
+  }
 };
