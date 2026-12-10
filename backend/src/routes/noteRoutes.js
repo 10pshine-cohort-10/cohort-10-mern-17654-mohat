@@ -8,7 +8,6 @@ import {
 } from "../controllers/noteController.js";
 import { protect } from "../middleware/authMiddleware.js";
 import { validate } from "../middleware/validate.js";
-import { apiLimiter } from "../middleware/rateLimiter.js";
 import {
   createNoteSchema,
   updateNoteSchema,
@@ -18,8 +17,7 @@ import {
 
 const router = Router();
 
-
-router.use(apiLimiter, protect);
+router.use(protect);
 
 router.post("/", validate(createNoteSchema), createNote);
 router.get("/", validate(listNotesQuerySchema, "query"), listNotes);

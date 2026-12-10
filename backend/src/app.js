@@ -7,6 +7,7 @@ import authRoutes from "./routes/authRoutes.js";
 import noteRoutes from "./routes/noteRoutes.js";
 import notFound from "./middleware/notFound.js";
 import errorHandler from "./middleware/errorHandler.js";
+import { apiLimiter } from "./middleware/rateLimiter.js";
 
 
 const NOTES_BODY_LIMIT = "512kb";
@@ -33,8 +34,12 @@ app.use(
   }),
 );
 
-
-app.use("/api/notes", express.json({ limit: NOTES_BODY_LIMIT }), noteRoutes);
+app.use(
+  "/api/notes",
+  apiLimiter,
+  express.json({ limit: NOTES_BODY_LIMIT }),
+  noteRoutes,
+);
 
 app.use(express.json({ limit: "10kb" }));
 

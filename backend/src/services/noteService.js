@@ -1,4 +1,4 @@
-import Note from "../models/Note.js";
+import Note, { NOTE_CONTENT_MAX } from "../models/Note.js";
 import AppError from "../utils/AppError.js";
 import { sanitizeRichText } from "../utils/sanitize.js";
 
@@ -19,6 +19,18 @@ const toNoteDto = (note) => ({
 });
 
 /**
+ * @param {string} content
+ * @returns {string}
+ */
+const prepareContent = (content) => {
+  const clean = sanitizeRichText(content);
+  if (clean.length > NOTE_CONTENT_MAX) {
+    throw new AppError("Note content is too large after sanitization", 400);
+  }
+  return clean;
+};
+
+/**
  * @param {number} userId
  * @param {{ title: string, content: string }} data
  * @returns {Promise<NoteDto>}
@@ -26,7 +38,7 @@ const toNoteDto = (note) => ({
 export const createNote = async (userId, { title, content }) => {
   const note = await Note.create({
     title,
-    content: sanitizeRichText(content),
+    content: prepareContent(content),
     userId,
   });
   return toNoteDto(note);
@@ -41,7 +53,6 @@ export const listNotes = async (userId, { page, limit }) => {
   const { rows, count } = await Note.findAndCountAll({
     where: { userId },
     attributes: ["id", "title", "createdAt", "updatedAt"],
-    // "id" is a tie-breaker so pages stay stable when timestamps are equal
     order: [
       ["updatedAt", "DESC"],
       ["id", "ASC"],
@@ -91,7 +102,7 @@ export const updateNote = async (userId, id, { title, content }) => {
     values.title = title;
   }
   if (content !== undefined) {
-    values.content = sanitizeRichText(content);
+    values.content = prepareContent(content);
   }
 
   const [count, rows] = await Note.update(values, {
@@ -105,7 +116,6 @@ export const updateNote = async (userId, id, { title, content }) => {
 };
 
 /**
-
  * @param {number} userId
  * @param {string} id
  * @returns {Promise<void>}
