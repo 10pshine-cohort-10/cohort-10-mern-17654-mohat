@@ -4,6 +4,7 @@ import { NOTE_TITLE_MAX, NOTE_CONTENT_MAX } from "../models/Note.js";
 const MAX_PAGE_SIZE = 50;
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE = 10000;
+const MAX_SEARCH_LENGTH = 100;
 
 export const createNoteSchema = z
   .object({
@@ -31,7 +32,13 @@ export const listNotesQuerySchema = z
       .min(1)
       .max(MAX_PAGE_SIZE)
       .default(DEFAULT_PAGE_SIZE),
+    search: z.string().trim().min(1).max(MAX_SEARCH_LENGTH).optional(),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
   })
-  .strict();
+  .strict()
+  .refine((query) => !query.from || !query.to || query.from <= query.to, {
+    message: "from must not be after to",
+  });
 
 export const noteIdParamSchema = z.object({ id: z.uuid() }).strict();

@@ -1,6 +1,10 @@
+import { Op } from "sequelize";
 import Note, { NOTE_CONTENT_MAX } from "../models/Note.js";
 import AppError from "../utils/AppError.js";
 import { sanitizeRichText } from "../utils/sanitize.js";
+
+const START_OF_DAY = "T00:00:00.000Z";
+const END_OF_DAY = "T23:59:59.999Z";
 
 /**
  * @typedef {{ id: string, title: string, content: string, createdAt: Date, updatedAt: Date }} NoteDto
@@ -31,6 +35,41 @@ const prepareContent = (content) => {
 };
 
 /**
+ * @param {string} value
+ * @returns {string}
+ */
+const escapeLike = (value) => value.replace(/[\\%_]/g, "\\$&");
+
+/**
+ * @param {number} userId
+ * @param {{ search?: string, from?: string, to?: string }} filters
+ * @returns {Record<string | symbol, any>}
+ */
+const buildListWhere = (userId, { search, from, to }) => {
+  const where = { userId };
+
+  if (search) {
+    const pattern = `%${escapeLike(search)}%`;
+    where[Op.or] = [
+      { title: { [Op.iLike]: pattern } },
+      { content: { [Op.iLike]: pattern } },
+    ];
+  }
+
+  if (from || to) {
+    where.updatedAt = {};
+    if (from) {
+      where.updatedAt[Op.gte] = new Date(`${from}${START_OF_DAY}`);
+    }
+    if (to) {
+      where.updatedAt[Op.lte] = new Date(`${to}${END_OF_DAY}`);
+    }
+  }
+
+  return where;
+};
+
+/**
  * @param {number} userId
  * @param {{ title: string, content: string }} data
  * @returns {Promise<NoteDto>}
@@ -45,14 +84,16 @@ export const createNote = async (userId, { title, content }) => {
 };
 
 /**
+ 
  * @param {number} userId
- * @param {{ page: number, limit: number }} options
+ * @param {{ page: number, limit: number, search?: string, from?: string, to?: string }} options
  * @returns {Promise<{ notes: Omit<NoteDto, 'content'>[], pagination: { page: number, limit: number, total: number, totalPages: number } }>}
  */
-export const listNotes = async (userId, { page, limit }) => {
+export const listNotes = async (userId, { page, limit, search, from, to }) => {
   const { rows, count } = await Note.findAndCountAll({
-    where: { userId },
+    where: buildListWhere(userId, { search, from, to }),
     attributes: ["id", "title", "createdAt", "updatedAt"],
+    // "id" is a tie-breaker so pages stay stable when timestamps are equal
     order: [
       ["updatedAt", "DESC"],
       ["id", "ASC"],
