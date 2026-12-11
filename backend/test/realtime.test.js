@@ -144,6 +144,7 @@ describe("realtime", () => {
         id: NOTE_ID,
         title: data.title,
         content: data.content,
+        userId: data.userId,
         createdAt: new Date(),
         updatedAt: new Date(),
       }));
