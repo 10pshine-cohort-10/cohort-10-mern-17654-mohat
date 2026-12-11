@@ -1,4 +1,4 @@
-import { Op } from "sequelize";
+import { Op, fn, col, where as sqlWhere } from "sequelize";
 import Note, { NOTE_CONTENT_MAX } from "../models/Note.js";
 import AppError from "../utils/AppError.js";
 import { sanitizeRichText } from "../utils/sanitize.js";
@@ -6,11 +6,31 @@ import { sanitizeRichText } from "../utils/sanitize.js";
 const START_OF_DAY = "T00:00:00.000Z";
 const END_OF_DAY = "T23:59:59.999Z";
 
+
+const HTML_ENTITIES = [
+  ["&lt;", "<"],
+  ["&gt;", ">"],
+  ["&quot;", '"'],
+  ["&amp;", "&"], 
+];
+
+/**
+ 
+ * @returns {import('sequelize').Utils.Fn}
+ */
+const visibleContentText = () =>
+  HTML_ENTITIES.reduce(
+    (expression, [entity, character]) =>
+      fn("replace", expression, entity, character),
+    fn("regexp_replace", col("content"), "<[^>]*>", " ", "g"),
+  );
+
 /**
  * @typedef {{ id: string, title: string, content: string, createdAt: Date, updatedAt: Date }} NoteDto
  */
 
 /**
+
  * @param {import('sequelize').Model & Record<string, any>} note
  * @returns {NoteDto}
  */
@@ -23,6 +43,7 @@ const toNoteDto = (note) => ({
 });
 
 /**
+
  * @param {string} content
  * @returns {string}
  */
@@ -35,12 +56,14 @@ const prepareContent = (content) => {
 };
 
 /**
+ 
  * @param {string} value
  * @returns {string}
  */
 const escapeLike = (value) => value.replace(/[\\%_]/g, "\\$&");
 
 /**
+
  * @param {number} userId
  * @param {{ search?: string, from?: string, to?: string }} filters
  * @returns {Record<string | symbol, any>}
@@ -52,7 +75,7 @@ const buildListWhere = (userId, { search, from, to }) => {
     const pattern = `%${escapeLike(search)}%`;
     where[Op.or] = [
       { title: { [Op.iLike]: pattern } },
-      { content: { [Op.iLike]: pattern } },
+      sqlWhere(visibleContentText(), "ILIKE", pattern),
     ];
   }
 
@@ -70,6 +93,7 @@ const buildListWhere = (userId, { search, from, to }) => {
 };
 
 /**
+
  * @param {number} userId
  * @param {{ title: string, content: string }} data
  * @returns {Promise<NoteDto>}
@@ -84,7 +108,6 @@ export const createNote = async (userId, { title, content }) => {
 };
 
 /**
- 
  * @param {number} userId
  * @param {{ page: number, limit: number, search?: string, from?: string, to?: string }} options
  * @returns {Promise<{ notes: Omit<NoteDto, 'content'>[], pagination: { page: number, limit: number, total: number, totalPages: number } }>}
@@ -93,7 +116,7 @@ export const listNotes = async (userId, { page, limit, search, from, to }) => {
   const { rows, count } = await Note.findAndCountAll({
     where: buildListWhere(userId, { search, from, to }),
     attributes: ["id", "title", "createdAt", "updatedAt"],
-    // "id" is a tie-breaker so pages stay stable when timestamps are equal
+   
     order: [
       ["updatedAt", "DESC"],
       ["id", "ASC"],
@@ -119,6 +142,7 @@ export const listNotes = async (userId, { page, limit, search, from, to }) => {
 };
 
 /**
+
  * @param {number} userId
  * @param {string} id
  * @returns {Promise<NoteDto>}
@@ -132,6 +156,7 @@ export const getNoteById = async (userId, id) => {
 };
 
 /**
+
  * @param {number} userId
  * @param {string} id
  * @param {{ title?: string, content?: string }} changes
@@ -157,6 +182,7 @@ export const updateNote = async (userId, id, { title, content }) => {
 };
 
 /**
+ 
  * @param {number} userId
  * @param {string} id
  * @returns {Promise<void>}

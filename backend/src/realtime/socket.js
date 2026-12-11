@@ -15,12 +15,44 @@ const MAX_MESSAGE_BYTES = 10000;
 let io = null;
 
 /**
+ * @type {Map<number, number>}
+ */
+const reservations = new Map();
+
+/**
  * @param {number} userId
  * @returns {string}
  */
 const userRoom = (userId) => `user:${userId}`;
 
 /**
+ * @param {number} userId
+ * @returns {boolean} true when a slot was reserved
+ */
+const reserveSlot = (userId) => {
+  const current = reservations.get(userId) ?? 0;
+  if (current >= MAX_SOCKETS_PER_USER) {
+    return false;
+  }
+  reservations.set(userId, current + 1);
+  return true;
+};
+
+/**
+ * @param {number} userId
+ * @returns {void}
+ */
+const releaseSlot = (userId) => {
+  const current = reservations.get(userId) ?? 0;
+  if (current <= 1) {
+    reservations.delete(userId);
+  } else {
+    reservations.set(userId, current - 1);
+  }
+};
+
+/**
+
  * @param {import('http').Server} httpServer
  * @returns {import('socket.io').Server}
  */
@@ -44,10 +76,20 @@ export const initSocket = (httpServer) => {
       return next(new Error("Invalid or expired token"));
     }
 
+   
     const room = server.sockets.adapter.rooms.get(userRoom(userId));
-    if (room && room.size >= MAX_SOCKETS_PER_USER) {
+    if ((room && room.size >= MAX_SOCKETS_PER_USER) || !reserveSlot(userId)) {
       return next(new Error("Too many connections"));
     }
+
+    
+    let released = false;
+    socket.conn.once("close", () => {
+      if (!released) {
+        released = true;
+        releaseSlot(userId);
+      }
+    });
 
     socket.data.userId = userId;
     return next();
@@ -67,6 +109,7 @@ export const initSocket = (httpServer) => {
 };
 
 /**
+ 
  * @param {number} userId
  * @param {string} event
  * @param {unknown} payload
@@ -91,6 +134,7 @@ export const closeSocket = () =>
   new Promise((resolve) => {
     const server = io;
     io = null;
+    reservations.clear();
     if (!server) {
       resolve();
       return;

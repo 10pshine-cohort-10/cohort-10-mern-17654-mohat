@@ -3,7 +3,11 @@ import sinon from "sinon";
 import { Op } from "sequelize";
 import Note from "../src/models/Note.js";
 import * as noteService from "../src/services/noteService.js";
-import { listNotesQuerySchema } from "../src/validators/noteValidator.js";
+import {
+  createNoteSchema,
+  updateNoteSchema,
+  listNotesQuerySchema,
+} from "../src/validators/noteValidator.js";
 
 const USER_ID = 1;
 const BASE = { page: 1, limit: 20 };
@@ -22,7 +26,7 @@ describe("listNotes filters", () => {
     expect(stub.firstCall.args[0].where).to.deep.equal({ userId: USER_ID });
   });
 
-  it("searches title and content case-insensitively", async () => {
+  it("searches the title and the visible text of the content, case-insensitively", async () => {
     const stub = stubList();
 
     await noteService.listNotes(USER_ID, { ...BASE, search: "milk" });
@@ -31,7 +35,8 @@ describe("listNotes filters", () => {
     expect(where.userId).to.equal(USER_ID);
     expect(where[Op.or]).to.have.lengthOf(2);
     expect(where[Op.or][0].title[Op.iLike]).to.equal("%milk%");
-    expect(where[Op.or][1].content[Op.iLike]).to.equal("%milk%");
+    // The content condition is a SQL expression on the stripped text, never the raw HTML column
+    expect(where[Op.or][1]).to.not.have.property("content");
   });
 
   it("escapes LIKE wildcards so they are matched literally", async () => {
@@ -130,5 +135,40 @@ describe("listNotesQuerySchema search and dates", () => {
       listNotesQuerySchema.safeParse({ from: "2026-12-01", to: "2026-12-01" })
         .success,
     ).to.equal(true);
+  });
+});
+
+describe("null characters", () => {
+  const withNul = "a\u0000b";
+
+  it("are rejected in title, content and search", () => {
+    expect(createNoteSchema.safeParse({ title: withNul }).success).to.equal(
+      false,
+    );
+    expect(
+      createNoteSchema.safeParse({ title: "ok", content: withNul }).success,
+    ).to.equal(false);
+    expect(updateNoteSchema.safeParse({ title: withNul }).success).to.equal(
+      false,
+    );
+    expect(updateNoteSchema.safeParse({ content: withNul }).success).to.equal(
+      false,
+    );
+    expect(
+      listNotesQuerySchema.safeParse({ search: withNul }).success,
+    ).to.equal(false);
+  });
+
+  it("do not affect normal text", () => {
+    expect(
+      createNoteSchema.safeParse({ title: "ok", content: "<p>fine</p>" })
+        .success,
+    ).to.equal(true);
+    expect(updateNoteSchema.safeParse({ content: "fine" }).success).to.equal(
+      true,
+    );
+    expect(listNotesQuerySchema.safeParse({ search: "fine" }).success).to.equal(
+      true,
+    );
   });
 });
