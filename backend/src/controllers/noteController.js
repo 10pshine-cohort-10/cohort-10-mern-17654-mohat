@@ -1,5 +1,6 @@
 import * as noteService from "../services/noteService.js";
 import logger from "../utils/logger.js";
+import { emitToUser, NOTE_EVENTS } from "../realtime/socket.js";
 
 /**
  * @typedef {import('express').Request & { user: { id: number }, validated?: Record<string, any> }} AuthRequest
@@ -15,6 +16,7 @@ export const createNote = async (req, res, next) => {
   try {
     const note = await noteService.createNote(req.user.id, req.body);
     logger.info({ userId: req.user.id, noteId: note.id }, "Note created");
+    emitToUser(req.user.id, NOTE_EVENTS.created, note);
     res.status(201).json({ status: "success", data: { note } });
   } catch (error) {
     next(error);
@@ -40,6 +42,7 @@ export const listNotes = async (req, res, next) => {
 };
 
 /**
+
  * @param {AuthRequest} req
  * @param {import('express').Response} res
  * @param {import('express').NextFunction} next
@@ -71,6 +74,7 @@ export const updateNote = async (req, res, next) => {
       req.body,
     );
     logger.info({ userId: req.user.id, noteId: note.id }, "Note updated");
+    emitToUser(req.user.id, NOTE_EVENTS.updated, note);
     res.status(200).json({ status: "success", data: { note } });
   } catch (error) {
     next(error);
@@ -88,6 +92,7 @@ export const deleteNote = async (req, res, next) => {
     const { id } = req.validated.params;
     await noteService.deleteNote(req.user.id, id);
     logger.info({ userId: req.user.id, noteId: id }, "Note deleted");
+    emitToUser(req.user.id, NOTE_EVENTS.deleted, { id });
     res.status(204).send();
   } catch (error) {
     next(error);
