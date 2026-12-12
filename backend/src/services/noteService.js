@@ -1,36 +1,17 @@
-import { Op, fn, col, where as sqlWhere } from "sequelize";
+import { Op, where as sqlWhere } from "sequelize";
 import Note, { NOTE_CONTENT_MAX } from "../models/Note.js";
 import AppError from "../utils/AppError.js";
 import { sanitizeRichText } from "../utils/sanitize.js";
+import { visibleContentText } from "../utils/searchText.js";
 
 const START_OF_DAY = "T00:00:00.000Z";
 const END_OF_DAY = "T23:59:59.999Z";
-
-
-const HTML_ENTITIES = [
-  ["&lt;", "<"],
-  ["&gt;", ">"],
-  ["&quot;", '"'],
-  ["&amp;", "&"], 
-];
-
-/**
- 
- * @returns {import('sequelize').Utils.Fn}
- */
-const visibleContentText = () =>
-  HTML_ENTITIES.reduce(
-    (expression, [entity, character]) =>
-      fn("replace", expression, entity, character),
-    fn("regexp_replace", col("content"), "<[^>]*>", " ", "g"),
-  );
 
 /**
  * @typedef {{ id: string, title: string, content: string, createdAt: Date, updatedAt: Date }} NoteDto
  */
 
 /**
-
  * @param {import('sequelize').Model & Record<string, any>} note
  * @returns {NoteDto}
  */
@@ -43,7 +24,6 @@ const toNoteDto = (note) => ({
 });
 
 /**
-
  * @param {string} content
  * @returns {string}
  */
@@ -63,7 +43,6 @@ const prepareContent = (content) => {
 const escapeLike = (value) => value.replace(/[\\%_]/g, "\\$&");
 
 /**
-
  * @param {number} userId
  * @param {{ search?: string, from?: string, to?: string }} filters
  * @returns {Record<string | symbol, any>}
@@ -93,7 +72,6 @@ const buildListWhere = (userId, { search, from, to }) => {
 };
 
 /**
-
  * @param {number} userId
  * @param {{ title: string, content: string }} data
  * @returns {Promise<NoteDto>}
@@ -116,7 +94,6 @@ export const listNotes = async (userId, { page, limit, search, from, to }) => {
   const { rows, count } = await Note.findAndCountAll({
     where: buildListWhere(userId, { search, from, to }),
     attributes: ["id", "title", "createdAt", "updatedAt"],
-   
     order: [
       ["updatedAt", "DESC"],
       ["id", "ASC"],
@@ -142,7 +119,6 @@ export const listNotes = async (userId, { page, limit, search, from, to }) => {
 };
 
 /**
-
  * @param {number} userId
  * @param {string} id
  * @returns {Promise<NoteDto>}
@@ -156,7 +132,6 @@ export const getNoteById = async (userId, id) => {
 };
 
 /**
-
  * @param {number} userId
  * @param {string} id
  * @param {{ title?: string, content?: string }} changes
@@ -182,7 +157,6 @@ export const updateNote = async (userId, id, { title, content }) => {
 };
 
 /**
- 
  * @param {number} userId
  * @param {string} id
  * @returns {Promise<void>}

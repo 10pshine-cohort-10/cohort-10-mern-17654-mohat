@@ -6,7 +6,6 @@ import {
   updateNote,
   deleteNote,
 } from "../controllers/noteController.js";
-import { protect } from "../middleware/authMiddleware.js";
 import { validate } from "../middleware/validate.js";
 import {
   createNoteSchema,
@@ -17,7 +16,6 @@ import {
 
 const router = Router();
 
-router.use(protect);
 
 router.post("/", validate(createNoteSchema), createNote);
 router.get("/", validate(listNotesQuerySchema, "query"), listNotes);

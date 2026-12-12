@@ -35,10 +35,12 @@ describe("listNotes filters", () => {
     expect(where.userId).to.equal(USER_ID);
     expect(where[Op.or]).to.have.lengthOf(2);
     expect(where[Op.or][0].title[Op.iLike]).to.equal("%milk%");
-    // The content condition is a SQL expression on the stripped text, never the raw HTML column
-    expect(where[Op.or][1]).to.not.have.property("content");
-  });
 
+    const contentCondition = where[Op.or][1];
+    expect(contentCondition.comparator).to.equal("ILIKE");
+    expect(contentCondition.logic).to.equal("%milk%");
+    expect(contentCondition.attribute.fn).to.equal("replace");
+  });
   it("escapes LIKE wildcards so they are matched literally", async () => {
     const stub = stubList();
 

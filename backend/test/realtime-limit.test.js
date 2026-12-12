@@ -8,6 +8,9 @@ import {
   MAX_SOCKETS_PER_USER,
 } from "../src/realtime/socket.js";
 
+const RETRY_INTERVAL_MS = 50;
+const RETRY_TIMEOUT_MS = 3000;
+
 describe("realtime connection limit", () => {
   let port;
   const clients = [];
@@ -43,6 +46,21 @@ describe("realtime connection limit", () => {
       client.on("connect_error", (error) => resolve(error.message));
     });
 
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+
+  const connectWhenFree = async (token) => {
+    const deadline = Date.now() + RETRY_TIMEOUT_MS;
+    let result = await outcome(open(token));
+    while (result !== "connected" && Date.now() < deadline) {
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(RETRY_INTERVAL_MS);
+      // eslint-disable-next-line no-await-in-loop
+      result = await outcome(open(token));
+    }
+    return result;
+  };
+
   it("never admits more than the limit when connections arrive at the same time", async () => {
     const token = signToken(88);
     const attempts = MAX_SOCKETS_PER_USER + 3;
@@ -71,8 +89,7 @@ describe("realtime connection limit", () => {
     expect(await outcome(open(token))).to.equal("Too many connections");
 
     sockets[0].close();
-    await new Promise((resolve) => setTimeout(resolve, 200));
 
-    expect(await outcome(open(token))).to.equal("connected");
+    expect(await connectWhenFree(token)).to.equal("connected");
   });
 });
