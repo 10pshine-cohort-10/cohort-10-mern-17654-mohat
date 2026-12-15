@@ -1,10 +1,21 @@
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import HomePage from "./pages/HomePage.jsx";
+import NotFoundPage from "./pages/NotFoundPage.jsx";
+
 /**
+ 
  * @returns {import('react').ReactElement}
  */
 const App = () => (
-  <main className="flex min-h-screen items-center justify-center bg-slate-50">
-    <h1 className="text-3xl font-semibold text-slate-800">Notes App</h1>
-  </main>
+  <ErrorBoundary>
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </BrowserRouter>
+  </ErrorBoundary>
 );
 
 export default App;
