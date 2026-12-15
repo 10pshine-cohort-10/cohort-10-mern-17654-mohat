@@ -1,7 +1,19 @@
 import { API_URL, REQUEST_TIMEOUT_MS } from "../config.js";
 
 /**
+ 
+ * @typedef {{ status: 'success' | 'error', message?: string, data?: unknown }} ApiEnvelope
+ */
 
+/**
+ * @typedef {{ method?: string, body?: unknown, signal?: AbortSignal }} RequestOptions
+ */
+
+const NO_CONTENT_STATUS = 204;
+const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
+
+/**
+ 
  */
 export class ApiError extends Error {
   /**
@@ -16,6 +28,7 @@ export class ApiError extends Error {
 }
 
 
+/** @type {string | null} */
 let authToken = null;
 
 /**
@@ -27,23 +40,68 @@ export const setAuthToken = (token) => {
 };
 
 /**
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+const isTimeout = (error) =>
+  error instanceof DOMException && error.name === "TimeoutError";
+
+/**
+
+ * @param {unknown} error
+ * @param {AbortSignal | undefined} callerSignal
+ * @returns {never}
+ */
+const rethrowNetworkError = (error, callerSignal) => {
+  if (callerSignal?.aborted) {
+    throw error;
+  }
+  throw new ApiError(
+    isTimeout(error)
+      ? "The server took too long to respond. Please try again."
+      : "Could not reach the server. Check your connection and try again.",
+    0,
+  );
+};
+
+/**
 
  * @param {Response} response
- * @returns {Promise<any>}
+ * @param {AbortSignal | undefined} callerSignal
+ * @returns {Promise<ApiEnvelope | null>}
+ * @throws {ApiError | unknown} ApiError for unreadable bodies, the original error for caller aborts
  */
-const readJson = async (response) => {
-  try {
-    return await response.json();
-  } catch {
+const readJson = async (response, callerSignal) => {
+  if (response.status === NO_CONTENT_STATUS) {
     return null;
+  }
+
+  let text;
+  try {
+    text = await response.text();
+  } catch (error) {
+    return rethrowNetworkError(error, callerSignal);
+  }
+
+  if (text.trim() === "") {
+    return null;
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ApiError(
+      "The server sent an unreadable response.",
+      response.status,
+    );
   }
 };
 
 /**
 
- * @param {string} path  
- * @param {{ method?: string, body?: unknown, signal?: AbortSignal }} [options]
- * @returns {Promise<any>}
+ * @param {string} path 
+ * @param {RequestOptions} [options]
+ * @returns {Promise<unknown>} 
  * @throws {ApiError}
  */
 export const request = async (path, { method = "GET", body, signal } = {}) => {
@@ -62,23 +120,22 @@ export const request = async (path, { method = "GET", body, signal } = {}) => {
       signal: combinedSignal,
     });
   } catch (error) {
-    if (signal?.aborted) {
-      throw error;
-    }
-    const message =
-      error.name === "TimeoutError"
-        ? "The server took too long to respond. Please try again."
-        : "Could not reach the server. Check your connection and try again.";
-    throw new ApiError(message, 0);
+    return rethrowNetworkError(error, signal);
   }
 
-  const payload = await readJson(response);
+  let payload;
+  try {
+    payload = await readJson(response, signal);
+  } catch (error) {
+   
+    if (!response.ok && error instanceof ApiError) {
+      throw new ApiError(FALLBACK_MESSAGE, response.status);
+    }
+    throw error;
+  }
 
   if (!response.ok) {
-    throw new ApiError(
-      payload?.message || "Something went wrong. Please try again.",
-      response.status,
-    );
+    throw new ApiError(payload?.message || FALLBACK_MESSAGE, response.status);
   }
 
   return payload?.data ?? null;
