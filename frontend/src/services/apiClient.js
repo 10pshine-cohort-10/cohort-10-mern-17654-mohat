@@ -1,7 +1,7 @@
 import { API_URL, REQUEST_TIMEOUT_MS } from "../config.js";
 
 /**
- 
+
  * @typedef {{ status: 'success' | 'error', message?: string, data?: unknown }} ApiEnvelope
  */
 
@@ -14,7 +14,7 @@ const UNAUTHORIZED_STATUS = 401;
 const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
 
 /**
-
+ 
  */
 export class ApiError extends Error {
   /**
@@ -43,7 +43,7 @@ export const setAuthToken = (token) => {
 };
 
 /**
- 
+
  * @param {((rejectedToken: string) => void) | null} handler
  * @returns {void}
  */
@@ -110,16 +110,22 @@ const readJson = async (response, callerSignal) => {
 };
 
 /**
- 
  * @param {string} path 
  * @param {RequestOptions} [options]
- * @returns {Promise<any>}
+ * @returns {Promise<any>} 
  * @throws {ApiError}
  */
 export const request = async (path, { method = "GET", body, signal } = {}) => {
+
+  if (!API_URL) {
+    throw new ApiError(
+      "This app is not connected to its server yet. Please contact support.",
+      0,
+    );
+  }
+
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  
   const sentToken = authToken;
 
   let response;
@@ -146,7 +152,7 @@ export const request = async (path, { method = "GET", body, signal } = {}) => {
   try {
     payload = await readJson(response, signal);
   } catch (error) {
-    
+   
     if (!response.ok && error instanceof ApiError) {
       throw new ApiError(FALLBACK_MESSAGE, response.status);
     }

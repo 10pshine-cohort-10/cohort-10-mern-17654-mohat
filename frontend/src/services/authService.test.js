@@ -128,6 +128,36 @@ describe("tokenStorage", () => {
     expect(getStoredToken()).toBeNull();
   });
 
+  it("says whether the token was saved", () => {
+    expect(storeToken("abc")).toBe(true);
+
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Quota exceeded");
+    });
+    expect(storeToken("def")).toBe(false);
+  });
+
+  it("removes an older token when the new one can not be saved, so it can not bring back another account", () => {
+    storeToken("token-of-older-account");
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Quota exceeded");
+    });
+
+    storeToken("token-of-new-account");
+
+    expect(getStoredToken()).toBeNull();
+  });
+
+  it("does not trust a save that did not really happen", () => {
+    storeToken("token-of-older-account");
+    // The browser accepts the write but does not keep the value
+    jest.spyOn(Storage.prototype, "setItem").mockImplementation(() => {});
+
+    expect(storeToken("token-of-new-account")).toBe(false);
+
+    expect(getStoredToken()).toBeNull();
+  });
+
   it("does not remove a token that another tab saved in the meantime", () => {
     storeToken("token-of-tab-b");
 

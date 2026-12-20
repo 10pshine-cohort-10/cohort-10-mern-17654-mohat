@@ -215,6 +215,30 @@ describe("apiClient request", () => {
     });
   });
 
+  describe("when no server address is configured", () => {
+    it("refuses to send anything, so passwords and tokens go nowhere", async () => {
+      jest.resetModules();
+      jest.doMock("../config.js", () => ({
+        API_URL: "",
+        REQUEST_TIMEOUT_MS: 1000,
+      }));
+      const unconfigured = await import("./apiClient.js");
+      unconfigured.setAuthToken("secret-token");
+
+      const error = await getError(
+        unconfigured.request("/api/auth/login", {
+          method: "POST",
+          body: { password: "secret1234" },
+        }),
+      );
+
+      expect(error).toBeInstanceOf(unconfigured.ApiError);
+      expect(error.status).toBe(0);
+      expect(error.message).toContain("not connected to its server");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe("unauthorized handler", () => {
     it("runs when the server rejects a request that carried a token", async () => {
       const handler = jest.fn();
