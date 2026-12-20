@@ -1,6 +1,10 @@
 import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext.js";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import {
+  SignInAfterSignupError,
+  getReturnPath,
+  useAuth,
+} from "../auth/AuthContext.js";
 import Alert from "../components/Alert.jsx";
 import AuthLayout from "../components/AuthLayout.jsx";
 import Button from "../components/Button.jsx";
@@ -34,6 +38,8 @@ const signupErrorMessage = (error) => {
  */
 const SignupPage = () => {
   const { status, signUp } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [values, setValues] = useState(INITIAL_VALUES);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
@@ -43,13 +49,14 @@ const SignupPage = () => {
     return null;
   }
   if (status === "authenticated") {
-    return <Navigate to="/" replace />;
+    return <Navigate to={getReturnPath(location)} replace />;
   }
 
   const update = (field) => (event) => {
     const { value } = event.target;
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+    setFormError("");
   };
 
   const handleSubmit = async (event) => {
@@ -76,6 +83,18 @@ const SignupPage = () => {
         password: values.password,
       });
     } catch (error) {
+      if (error instanceof SignInAfterSignupError) {
+        // The account exists now, so submitting this form again would fail.
+        // Continue on the sign in page, which says what happened.
+        navigate("/login", {
+          replace: true,
+          state: {
+            accountCreated: true,
+            ...(location.state?.from && { from: location.state.from }),
+          },
+        });
+        return;
+      }
       if (error instanceof ApiError && error.status === CONFLICT_STATUS) {
         setErrors({ email: EMAIL_TAKEN });
         form.elements.namedItem("email")?.focus();
@@ -86,6 +105,11 @@ const SignupPage = () => {
     }
   };
 
+  // Keep the page the user wanted while they switch between sign up and sign in
+  const linkState = location.state?.from
+    ? { from: location.state.from }
+    : undefined;
+
   return (
     <AuthLayout
       title="Create an account"
@@ -95,6 +119,7 @@ const SignupPage = () => {
           Already have an account?{" "}
           <Link
             to="/login"
+            state={linkState}
             className="font-medium text-forest underline underline-offset-4 hover:text-ink"
           >
             Sign in

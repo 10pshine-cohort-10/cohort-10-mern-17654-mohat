@@ -11,7 +11,7 @@ import {
   jest,
 } from "@jest/globals";
 import AuthProvider from "./AuthProvider.jsx";
-import { AuthContext, useAuth } from "./AuthContext.js";
+import { AuthContext, SignInAfterSignupError, useAuth } from "./AuthContext.js";
 import ProtectedRoute from "../components/ProtectedRoute.jsx";
 import * as apiClient from "../services/apiClient.js";
 import * as authService from "../services/authService.js";
@@ -20,7 +20,18 @@ import { getStoredToken, storeToken } from "../services/tokenStorage.js";
 jest.mock("../services/authService.js");
 
 const USER = { id: 1, name: "Mohit", email: "mohit@test.com" };
+const OTHER_USER = { id: 2, name: "Sara", email: "sara@test.com" };
 const CREDENTIALS = { email: "mohit@test.com", password: "secret1234" };
+
+/** A promise that the test resolves or rejects by hand, to control the order of slow requests. */
+const deferred = () => {
+  const handle = {};
+  handle.promise = new Promise((resolve, reject) => {
+    handle.resolve = resolve;
+    handle.reject = reject;
+  });
+  return handle;
+};
 
 /** Shows the session and gives buttons for every action, so tests can drive the provider. */
 const Probe = () => {
@@ -31,7 +42,7 @@ const Probe = () => {
     try {
       await action();
     } catch (error) {
-      setFailure(error.message);
+      setFailure(`${error.name}: ${error.message}`);
     }
   };
 
@@ -55,6 +66,12 @@ const renderProvider = () =>
       <Probe />
     </AuthProvider>,
   );
+
+const expectStatus = (status) =>
+  waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent(status));
+
+/** Gives pending promise callbacks the chance to run. */
+const settle = () => act(async () => {});
 
 describe("AuthProvider", () => {
   beforeEach(() => {
@@ -82,9 +99,7 @@ describe("AuthProvider", () => {
       renderProvider();
       expect(screen.getByTestId("status")).toHaveTextContent("loading");
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("authenticated"),
-      );
+      await expectStatus("authenticated");
       expect(screen.getByTestId("user")).toHaveTextContent("Mohit");
     });
 
@@ -95,9 +110,7 @@ describe("AuthProvider", () => {
 
       renderProvider();
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("authenticated"),
-      );
+      await expectStatus("authenticated");
       expect(setAuthToken).toHaveBeenCalledWith("stored-token");
     });
 
@@ -109,9 +122,7 @@ describe("AuthProvider", () => {
 
       renderProvider();
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("anonymous"),
-      );
+      await expectStatus("anonymous");
       expect(getStoredToken()).toBeNull();
     });
 
@@ -123,26 +134,79 @@ describe("AuthProvider", () => {
 
       renderProvider();
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("anonymous"),
-      );
+      await expectStatus("anonymous");
       expect(getStoredToken()).toBe("valid-token");
     });
 
     it("ignores a late answer after the page was left", async () => {
       storeToken("stored-token");
-      let resolveUser;
-      authService.fetchCurrentUser.mockReturnValue(
-        new Promise((resolve) => (resolveUser = resolve)),
-      );
+      const restore = deferred();
+      authService.fetchCurrentUser.mockReturnValue(restore.promise);
 
       const { unmount } = renderProvider();
       unmount();
 
       await act(async () => {
-        resolveUser(USER);
+        restore.resolve(USER);
       });
       expect(getStoredToken()).toBe("stored-token");
+    });
+
+    it("does not delete a token that another tab saved while the restore was running", async () => {
+      storeToken("old-token");
+      const restore = deferred();
+      authService.fetchCurrentUser.mockReturnValue(restore.promise);
+      renderProvider();
+
+      storeToken("token-of-other-tab");
+      await act(async () => {
+        restore.reject(new apiClient.ApiError("Invalid or expired token", 401));
+      });
+
+      await expectStatus("anonymous");
+      expect(getStoredToken()).toBe("token-of-other-tab");
+    });
+
+    it("does not let a slow restore override a newer sign in", async () => {
+      storeToken("old-token");
+      const restore = deferred();
+      authService.fetchCurrentUser.mockReturnValue(restore.promise);
+      authService.login.mockResolvedValue({
+        user: OTHER_USER,
+        token: "new-token",
+      });
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign in" }));
+      await expectStatus("authenticated");
+      await act(async () => {
+        restore.resolve(USER);
+      });
+
+      expect(screen.getByTestId("user")).toHaveTextContent("Sara");
+      expect(getStoredToken()).toBe("new-token");
+    });
+
+    it("does not let a slow rejected restore end a newer session", async () => {
+      storeToken("old-token");
+      const restore = deferred();
+      authService.fetchCurrentUser.mockReturnValue(restore.promise);
+      authService.login.mockResolvedValue({
+        user: OTHER_USER,
+        token: "new-token",
+      });
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign in" }));
+      await expectStatus("authenticated");
+      await act(async () => {
+        restore.reject(new apiClient.ApiError("Invalid or expired token", 401));
+      });
+
+      expect(screen.getByTestId("status")).toHaveTextContent("authenticated");
+      expect(getStoredToken()).toBe("new-token");
     });
   });
 
@@ -154,9 +218,7 @@ describe("AuthProvider", () => {
 
       await user.click(screen.getByRole("button", { name: "sign in" }));
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("authenticated"),
-      );
+      await expectStatus("authenticated");
       expect(authService.login).toHaveBeenCalledWith(CREDENTIALS);
       expect(getStoredToken()).toBe("new-token");
       expect(screen.getByTestId("user")).toHaveTextContent("Mohit");
@@ -188,9 +250,7 @@ describe("AuthProvider", () => {
 
       await user.click(screen.getByRole("button", { name: "sign up" }));
 
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("authenticated"),
-      );
+      await expectStatus("authenticated");
       expect(authService.signup).toHaveBeenCalledWith({
         name: "Mohit",
         ...CREDENTIALS,
@@ -215,14 +275,30 @@ describe("AuthProvider", () => {
       expect(authService.login).not.toHaveBeenCalled();
     });
 
+    it("says the account exists when only the sign in after sign up fails", async () => {
+      authService.signup.mockResolvedValue(USER);
+      authService.login.mockRejectedValue(
+        new apiClient.ApiError("Too many attempts", 429),
+      );
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign up" }));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("failure")).toHaveTextContent(
+          `${SignInAfterSignupError.name}: Your account was created, but signing in failed.`,
+        ),
+      );
+      expect(screen.getByTestId("status")).toHaveTextContent("anonymous");
+    });
+
     it("clears the session on sign out", async () => {
       authService.login.mockResolvedValue({ user: USER, token: "new-token" });
       const user = userEvent.setup();
       renderProvider();
       await user.click(screen.getByRole("button", { name: "sign in" }));
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("authenticated"),
-      );
+      await expectStatus("authenticated");
 
       await user.click(screen.getByRole("button", { name: "sign out" }));
 
@@ -230,26 +306,126 @@ describe("AuthProvider", () => {
       expect(screen.getByTestId("user")).toHaveTextContent("nobody");
       expect(getStoredToken()).toBeNull();
     });
+
+    it("does not delete the token of another tab on sign out", async () => {
+      authService.login.mockResolvedValue({
+        user: USER,
+        token: "token-of-this-tab",
+      });
+      const user = userEvent.setup();
+      renderProvider();
+      await user.click(screen.getByRole("button", { name: "sign in" }));
+      await expectStatus("authenticated");
+
+      storeToken("token-of-other-tab");
+      await user.click(screen.getByRole("button", { name: "sign out" }));
+
+      expect(screen.getByTestId("status")).toHaveTextContent("anonymous");
+      expect(getStoredToken()).toBe("token-of-other-tab");
+    });
   });
 
-  describe("when the server rejects the token during use", () => {
-    it("ends the session", async () => {
+  describe("results that arrive too late", () => {
+    it("ignores a sign in that finishes after a newer sign in", async () => {
+      const slow = deferred();
+      authService.login
+        .mockReturnValueOnce(slow.promise)
+        .mockResolvedValueOnce({ user: OTHER_USER, token: "newer-token" });
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign in" }));
+      await user.click(screen.getByRole("button", { name: "sign in" }));
+      await expectStatus("authenticated");
+      await act(async () => {
+        slow.resolve({ user: USER, token: "older-token" });
+      });
+
+      expect(screen.getByTestId("user")).toHaveTextContent("Sara");
+      expect(getStoredToken()).toBe("newer-token");
+    });
+
+    it("ignores a sign in that finishes after the user signed out", async () => {
+      const slow = deferred();
+      authService.login.mockReturnValue(slow.promise);
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign in" }));
+      await user.click(screen.getByRole("button", { name: "sign out" }));
+      await act(async () => {
+        slow.resolve({ user: USER, token: "late-token" });
+      });
+
+      expect(screen.getByTestId("status")).toHaveTextContent("anonymous");
+      expect(getStoredToken()).toBeNull();
+    });
+
+    it("does not sign in after a sign up that was replaced while the account was being created", async () => {
+      const slow = deferred();
+      authService.signup.mockReturnValue(slow.promise);
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign up" }));
+      await user.click(screen.getByRole("button", { name: "sign out" }));
+      await act(async () => {
+        slow.resolve(USER);
+      });
+
+      expect(authService.login).not.toHaveBeenCalled();
+      expect(screen.getByTestId("status")).toHaveTextContent("anonymous");
+    });
+
+    it("does not start a session when the user signed out while the sign up was signing in", async () => {
+      const slowLogin = deferred();
+      authService.signup.mockResolvedValue(USER);
+      authService.login.mockReturnValue(slowLogin.promise);
+      const user = userEvent.setup();
+      renderProvider();
+
+      await user.click(screen.getByRole("button", { name: "sign up" }));
+      await waitFor(() => expect(authService.login).toHaveBeenCalled());
+      await user.click(screen.getByRole("button", { name: "sign out" }));
+      await act(async () => {
+        slowLogin.resolve({ user: USER, token: "late-token" });
+      });
+
+      expect(screen.getByTestId("status")).toHaveTextContent("anonymous");
+      expect(getStoredToken()).toBeNull();
+    });
+  });
+
+  describe("when the server rejects a token during use", () => {
+    const signInAndGetHandler = async () => {
       const registerHandler = jest.spyOn(apiClient, "setUnauthorizedHandler");
       authService.login.mockResolvedValue({ user: USER, token: "new-token" });
       const user = userEvent.setup();
       renderProvider();
       await user.click(screen.getByRole("button", { name: "sign in" }));
-      await waitFor(() =>
-        expect(screen.getByTestId("status")).toHaveTextContent("authenticated"),
-      );
+      await expectStatus("authenticated");
+      return registerHandler.mock.calls
+        .filter(([handler]) => handler !== null)
+        .at(-1)[0];
+    };
 
-      const onUnauthorized = registerHandler.mock.calls.find(
-        ([handler]) => handler !== null,
-      )[0];
-      act(() => onUnauthorized());
+    it("ends the session when the rejected token is the one in use", async () => {
+      const onUnauthorized = await signInAndGetHandler();
+
+      act(() => onUnauthorized("new-token"));
 
       expect(screen.getByTestId("status")).toHaveTextContent("anonymous");
       expect(getStoredToken()).toBeNull();
+    });
+
+    it("ignores the rejection of an older token", async () => {
+      const onUnauthorized = await signInAndGetHandler();
+
+      act(() => onUnauthorized("some-older-token"));
+      await settle();
+
+      expect(screen.getByTestId("status")).toHaveTextContent("authenticated");
+      expect(getStoredToken()).toBe("new-token");
     });
   });
 

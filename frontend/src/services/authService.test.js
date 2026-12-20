@@ -124,8 +124,25 @@ describe("tokenStorage", () => {
     storeToken("abc");
     expect(getStoredToken()).toBe("abc");
 
-    clearStoredToken();
+    clearStoredToken("abc");
     expect(getStoredToken()).toBeNull();
+  });
+
+  it("does not remove a token that another tab saved in the meantime", () => {
+    storeToken("token-of-tab-b");
+
+    clearStoredToken("token-of-tab-a");
+
+    expect(getStoredToken()).toBe("token-of-tab-b");
+  });
+
+  it("removes nothing when the tab has no token of its own", () => {
+    storeToken("abc");
+
+    clearStoredToken(null);
+    clearStoredToken(undefined);
+
+    expect(getStoredToken()).toBe("abc");
   });
 
   it("keeps the app working when the browser blocks storage", () => {
@@ -138,6 +155,6 @@ describe("tokenStorage", () => {
 
     expect(getStoredToken()).toBeNull();
     expect(() => storeToken("abc")).not.toThrow();
-    expect(() => clearStoredToken()).not.toThrow();
+    expect(() => clearStoredToken("abc")).not.toThrow();
   });
 });

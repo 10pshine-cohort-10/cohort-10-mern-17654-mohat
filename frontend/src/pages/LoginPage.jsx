@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
-import { useAuth } from "../auth/AuthContext.js";
+import { getReturnPath, useAuth } from "../auth/AuthContext.js";
 import Alert from "../components/Alert.jsx";
 import AuthLayout from "../components/AuthLayout.jsx";
 import Button from "../components/Button.jsx";
@@ -15,20 +15,6 @@ const GENERIC_ERROR = "Something went wrong. Please try again.";
 const WRONG_CREDENTIALS =
   "That email or password is wrong. Check both and try again.";
 const INITIAL_VALUES = { email: "", password: "" };
-
-/**
- * Only allows paths inside this app, so a forged history state can not send the user elsewhere.
- * @param {import('react-router-dom').Location} location
- * @returns {string}
- */
-const getRedirectPath = (location) => {
-  const path = location.state?.from?.pathname;
-  return typeof path === "string" &&
-    path.startsWith("/") &&
-    !path.startsWith("//")
-    ? path
-    : "/";
-};
 
 /**
  * @param {unknown} error
@@ -63,13 +49,14 @@ const LoginPage = () => {
     return null;
   }
   if (status === "authenticated") {
-    return <Navigate to={getRedirectPath(location)} replace />;
+    return <Navigate to={getReturnPath(location)} replace />;
   }
 
   const update = (field) => (event) => {
     const { value } = event.target;
     setValues((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+    setFormError("");
   };
 
   const handleSubmit = async (event) => {
@@ -90,13 +77,16 @@ const LoginPage = () => {
 
     setSubmitting(true);
     try {
-      // On success the session changes and this page redirects, so there is nothing more to do here
       await signIn({ email: values.email.trim(), password: values.password });
     } catch (error) {
       setFormError(loginErrorMessage(error));
       setSubmitting(false);
     }
   };
+
+  const linkState = location.state?.from
+    ? { from: location.state.from }
+    : undefined;
 
   return (
     <AuthLayout
@@ -107,6 +97,7 @@ const LoginPage = () => {
           No account yet?{" "}
           <Link
             to="/signup"
+            state={linkState}
             className="font-medium text-forest underline underline-offset-4 hover:text-ink"
           >
             Create one
@@ -115,6 +106,11 @@ const LoginPage = () => {
       }
     >
       <form className="flex flex-col gap-5" noValidate onSubmit={handleSubmit}>
+        {location.state?.accountCreated === true && (
+          <Alert tone="info">
+            Your account was created. Sign in to continue.
+          </Alert>
+        )}
         {formError && <Alert tone="error">{formError}</Alert>}
         <Input
           label="Email"

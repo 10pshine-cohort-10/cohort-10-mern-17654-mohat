@@ -1,8 +1,13 @@
+import PropTypes from "prop-types";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, jest } from "@jest/globals";
-import { AuthContext } from "../auth/AuthContext.js";
+import {
+  AuthContext,
+  SignInAfterSignupError,
+  getReturnPath,
+} from "../auth/AuthContext.js";
 import { ApiError } from "../services/apiClient.js";
 import {
   validateCurrentPassword,
@@ -106,6 +111,45 @@ describe("validation", () => {
   });
 });
 
+describe("getReturnPath", () => {
+  const pathFor = (from) => getReturnPath({ state: { from } });
+
+  it("goes to the home page when no page was remembered", () => {
+    expect(getReturnPath({})).toBe("/");
+    expect(getReturnPath({ state: null })).toBe("/");
+    expect(getReturnPath({ state: {} })).toBe("/");
+    expect(pathFor({})).toBe("/");
+  });
+
+  it("keeps the path, the query string and the fragment", () => {
+    expect(pathFor({ pathname: "/notes" })).toBe("/notes");
+    expect(pathFor({ pathname: "/notes", search: "?page=2&q=milk" })).toBe(
+      "/notes?page=2&q=milk",
+    );
+    expect(
+      pathFor({ pathname: "/notes", search: "?page=2", hash: "#top" }),
+    ).toBe("/notes?page=2#top");
+    expect(pathFor({ pathname: "/notes", hash: "#top" })).toBe("/notes#top");
+  });
+
+  it("drops a query string or fragment that is not written as one", () => {
+    expect(pathFor({ pathname: "/notes", search: "page=2", hash: "top" })).toBe(
+      "/notes",
+    );
+    expect(pathFor({ pathname: "/notes", search: 42, hash: {} })).toBe(
+      "/notes",
+    );
+  });
+
+  it("never returns an address that leaves the app", () => {
+    expect(pathFor({ pathname: "//evil.example.com" })).toBe("/");
+    expect(pathFor({ pathname: "/\\evil.example.com" })).toBe("/");
+    expect(pathFor({ pathname: "https://evil.example.com" })).toBe("/");
+    expect(pathFor({ pathname: "notes" })).toBe("/");
+    expect(pathFor({ pathname: 42 })).toBe("/");
+  });
+});
+
 const makeAuth = (overrides = {}) => ({
   user: null,
   status: "anonymous",
@@ -115,6 +159,35 @@ const makeAuth = (overrides = {}) => ({
   ...overrides,
 });
 
+/** A stand-in page that shows where the user landed and what was passed along. */
+const Marker = ({ label }) => {
+  const location = useLocation();
+  const from = location.state?.from;
+  return (
+    <p>
+      {label}
+      {from ? ` wanted ${from.pathname}` : ""}
+      {location.state?.accountCreated ? " account created" : ""}
+    </p>
+  );
+};
+
+Marker.propTypes = { label: PropTypes.string.isRequired };
+
+/** Shows the full address, so tests can check the query string and fragment. */
+const Where = ({ label }) => {
+  const location = useLocation();
+  return (
+    <p>
+      {label} at {location.pathname}
+      {location.search}
+      {location.hash}
+    </p>
+  );
+};
+
+Where.propTypes = { label: PropTypes.string.isRequired };
+
 const renderPage = (page, auth, entry = "/page") =>
   render(
     <AuthContext.Provider value={auth}>
@@ -122,13 +195,19 @@ const renderPage = (page, auth, entry = "/page") =>
         <Routes>
           <Route path="/page" element={page} />
           <Route path="/" element={<p>home page</p>} />
-          <Route path="/dashboard" element={<p>dashboard page</p>} />
-          <Route path="/signup" element={<p>sign up page</p>} />
-          <Route path="/login" element={<p>sign in page</p>} />
+          <Route path="/dashboard" element={<Where label="dashboard" />} />
+          <Route path="/signup" element={<Marker label="sign up page" />} />
+          <Route path="/login" element={<Marker label="sign in page" />} />
         </Routes>
       </MemoryRouter>
     </AuthContext.Provider>,
   );
+
+const WANTED_DASHBOARD = {
+  pathname: "/dashboard",
+  search: "?tab=2",
+  hash: "#top",
+};
 
 describe("LoginPage", () => {
   it("shows an error under each empty field and moves focus to the first one", async () => {
@@ -210,6 +289,24 @@ describe("LoginPage", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   });
 
+  it("removes an old error message as soon as the user edits a field", async () => {
+    const auth = makeAuth({
+      signIn: jest
+        .fn()
+        .mockRejectedValue(new ApiError("Invalid email or password", 401)),
+    });
+    const user = userEvent.setup();
+    renderPage(<LoginPage />, auth);
+    await user.type(screen.getByLabelText("Email"), "mohit@test.com");
+    await user.type(screen.getByLabelText("Password"), "wrong-pass");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Password"), "!");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows the message of a network failure and an unknown error in plain words", async () => {
     const signIn = jest
       .fn()
@@ -261,18 +358,49 @@ describe("LoginPage", () => {
     expect(screen.getByText("sign up page")).toBeInTheDocument();
   });
 
+  it("keeps the page the user wanted when they go to the sign up page", async () => {
+    const user = userEvent.setup();
+    renderPage(<LoginPage />, makeAuth(), {
+      pathname: "/page",
+      state: { from: WANTED_DASHBOARD },
+    });
+
+    await user.click(screen.getByRole("link", { name: "Create one" }));
+
+    expect(
+      screen.getByText("sign up page wanted /dashboard"),
+    ).toBeInTheDocument();
+  });
+
+  it("tells the user when the account was just created", () => {
+    renderPage(<LoginPage />, makeAuth(), {
+      pathname: "/page",
+      state: { accountCreated: true },
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your account was created. Sign in to continue.",
+    );
+  });
+
+  it("does not show that message otherwise", () => {
+    renderPage(<LoginPage />, makeAuth());
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   describe("when the user is already signed in", () => {
     const signedIn = makeAuth({ status: "authenticated" });
 
-    it("goes to the page the user wanted to open", () => {
-      const entry = {
+    it("goes to the page the user wanted to open, with its query string and fragment", () => {
+      renderPage(<LoginPage />, signedIn, {
         pathname: "/page",
-        state: { from: { pathname: "/dashboard" } },
-      };
+        state: { from: WANTED_DASHBOARD },
+      });
 
-      renderPage(<LoginPage />, signedIn, entry);
-
-      expect(screen.getByText("dashboard page")).toBeInTheDocument();
+      expect(
+        screen.getByText("dashboard at /dashboard?tab=2#top"),
+      ).toBeInTheDocument();
     });
 
     it("goes home when there is no remembered page", () => {
@@ -417,6 +545,21 @@ describe("SignupPage", () => {
     expect(screen.queryByText(/internal details/)).not.toBeInTheDocument();
   });
 
+  it("removes an old error message as soon as the user edits a field", async () => {
+    const auth = makeAuth({
+      signUp: jest.fn().mockRejectedValue(new ApiError("Server is busy", 503)),
+    });
+    const user = userEvent.setup();
+    renderPage(<SignupPage />, auth);
+    await fillIn(user);
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Name"), "x");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("disables the button while the account is created", async () => {
     const auth = makeAuth({ signUp: jest.fn(() => new Promise(() => {})) });
     const user = userEvent.setup();
@@ -430,6 +573,29 @@ describe("SignupPage", () => {
     ).toBeDisabled();
   });
 
+  it("moves on to the sign in page when the account exists but signing in failed", async () => {
+    const auth = makeAuth({
+      signUp: jest
+        .fn()
+        .mockRejectedValue(
+          new SignInAfterSignupError(new Error("rate limited")),
+        ),
+    });
+    const user = userEvent.setup();
+    renderPage(<SignupPage />, auth, {
+      pathname: "/page",
+      state: { from: WANTED_DASHBOARD },
+    });
+    await fillIn(user);
+
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+
+    expect(
+      await screen.findByText("sign in page wanted /dashboard account created"),
+    ).toBeInTheDocument();
+    expect(auth.signUp).toHaveBeenCalledTimes(1);
+  });
+
   it("links to the sign in page", async () => {
     const user = userEvent.setup();
     renderPage(<SignupPage />, makeAuth());
@@ -439,9 +605,34 @@ describe("SignupPage", () => {
     expect(screen.getByText("sign in page")).toBeInTheDocument();
   });
 
+  it("keeps the page the user wanted when they go to the sign in page", async () => {
+    const user = userEvent.setup();
+    renderPage(<SignupPage />, makeAuth(), {
+      pathname: "/page",
+      state: { from: WANTED_DASHBOARD },
+    });
+
+    await user.click(screen.getByRole("link", { name: "Sign in" }));
+
+    expect(
+      screen.getByText("sign in page wanted /dashboard"),
+    ).toBeInTheDocument();
+  });
+
   it("goes home when the user is already signed in", () => {
     renderPage(<SignupPage />, makeAuth({ status: "authenticated" }));
 
     expect(screen.getByText("home page")).toBeInTheDocument();
+  });
+
+  it("goes to the page the user wanted, with its query string and fragment, once signed in", () => {
+    renderPage(<SignupPage />, makeAuth({ status: "authenticated" }), {
+      pathname: "/page",
+      state: { from: WANTED_DASHBOARD },
+    });
+
+    expect(
+      screen.getByText("dashboard at /dashboard?tab=2#top"),
+    ).toBeInTheDocument();
   });
 });

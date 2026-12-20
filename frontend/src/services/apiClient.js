@@ -1,7 +1,7 @@
 import { API_URL, REQUEST_TIMEOUT_MS } from "../config.js";
 
 /**
-
+ 
  * @typedef {{ status: 'success' | 'error', message?: string, data?: unknown }} ApiEnvelope
  */
 
@@ -14,7 +14,7 @@ const UNAUTHORIZED_STATUS = 401;
 const FALLBACK_MESSAGE = "Something went wrong. Please try again.";
 
 /**
- 
+
  */
 export class ApiError extends Error {
   /**
@@ -31,7 +31,7 @@ export class ApiError extends Error {
 /** @type {string | null} */
 let authToken = null;
 
-/** @type {(() => void) | null} */
+/** @type {((rejectedToken: string) => void) | null} */
 let unauthorizedHandler = null;
 
 /**
@@ -43,7 +43,8 @@ export const setAuthToken = (token) => {
 };
 
 /**
- * @param {(() => void) | null} handler
+ 
+ * @param {((rejectedToken: string) => void) | null} handler
  * @returns {void}
  */
 export const setUnauthorizedHandler = (handler) => {
@@ -58,6 +59,7 @@ const isTimeout = (error) =>
   error instanceof DOMException && error.name === "TimeoutError";
 
 /**
+
  * @param {unknown} error
  * @param {AbortSignal | undefined} callerSignal
  * @returns {never}
@@ -79,7 +81,7 @@ const rethrowNetworkError = (error, callerSignal) => {
  * @param {Response} response
  * @param {AbortSignal | undefined} callerSignal
  * @returns {Promise<ApiEnvelope | null>}
- * @throws {ApiError | unknown} ApiError for unreadable bodies, the original error for caller aborts
+ * @throws {ApiError | unknown} 
  */
 const readJson = async (response, callerSignal) => {
   if (response.status === NO_CONTENT_STATUS) {
@@ -111,13 +113,14 @@ const readJson = async (response, callerSignal) => {
  
  * @param {string} path 
  * @param {RequestOptions} [options]
- * @returns {Promise<any>} The "data" of the response, or null when there is none
+ * @returns {Promise<any>}
  * @throws {ApiError}
  */
 export const request = async (path, { method = "GET", body, signal } = {}) => {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  const tokenSent = authToken !== null;
+  
+  const sentToken = authToken;
 
   let response;
   try {
@@ -125,7 +128,7 @@ export const request = async (path, { method = "GET", body, signal } = {}) => {
       method,
       headers: {
         ...(body !== undefined && { "Content-Type": "application/json" }),
-        ...(tokenSent && { Authorization: `Bearer ${authToken}` }),
+        ...(sentToken && { Authorization: `Bearer ${sentToken}` }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: combinedSignal,
@@ -134,16 +137,16 @@ export const request = async (path, { method = "GET", body, signal } = {}) => {
     return rethrowNetworkError(error, signal);
   }
 
-
-  if (response.status === UNAUTHORIZED_STATUS && tokenSent) {
-    unauthorizedHandler?.();
+  
+  if (response.status === UNAUTHORIZED_STATUS && sentToken) {
+    unauthorizedHandler?.(sentToken);
   }
 
   let payload;
   try {
     payload = await readJson(response, signal);
   } catch (error) {
-    // A broken error response must still fail with its own status and a safe message
+    
     if (!response.ok && error instanceof ApiError) {
       throw new ApiError(FALLBACK_MESSAGE, response.status);
     }

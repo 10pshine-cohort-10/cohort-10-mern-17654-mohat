@@ -230,7 +230,25 @@ describe("apiClient request", () => {
       const error = await getError(request("/api/notes"));
 
       expect(handler).toHaveBeenCalledTimes(1);
+      expect(handler).toHaveBeenCalledWith("expired");
       expect(error.status).toBe(401);
+    });
+
+    it("reports the token that was sent, even if the token changed while the request was running", async () => {
+      const handler = jest.fn();
+      setUnauthorizedHandler(handler);
+      setAuthToken("old-token");
+      fetchMock.mockImplementation(async () => {
+        setAuthToken("new-token");
+        return jsonResponse(
+          { status: "error", message: "Invalid or expired token" },
+          401,
+        );
+      });
+
+      await getError(request("/api/notes"));
+
+      expect(handler).toHaveBeenCalledWith("old-token");
     });
 
     it("does not run for a wrong password, because that request has no token", async () => {

@@ -26,11 +26,18 @@ export const storeToken = (token) => {
 };
 
 /**
+
+ * @param {string | null} ownToken - The token this tab holds
  * @returns {void}
  */
-export const clearStoredToken = () => {
+export const clearStoredToken = (ownToken) => {
+  if (!ownToken) {
+    return;
+  }
   try {
-    window.localStorage.removeItem(TOKEN_KEY);
+    if (window.localStorage.getItem(TOKEN_KEY) === ownToken) {
+      window.localStorage.removeItem(TOKEN_KEY);
+    }
   } catch {
     // Nothing else to clean up
   }
