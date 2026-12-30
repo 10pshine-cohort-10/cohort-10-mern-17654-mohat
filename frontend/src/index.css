@@ -1,1 +1,45 @@
 @import 'tailwindcss';
+
+
+@theme {
+  --color-paper: #fbfaf6;
+  --color-sheet: #ffffff;
+  --color-ink: #1e2b25;
+  --color-forest: #2a4d3a;
+  --color-graphite: #5e6b63;
+  --color-rule: #dcdfd8;
+  --color-field: #7f8a83;
+  --color-highlighter: #f2e36b;
+  --color-danger: #b3261e;
+
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  --font-serif: 'Literata Variable', Georgia, serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  /* Selected text looks like it was marked with a highlighter */
+  ::selection {
+    background-color: var(--color-highlighter);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
